@@ -17,7 +17,7 @@ namespace MultiFlexi\Cli\Command\CompanyApp;
 
 use MultiFlexi\Application;
 use MultiFlexi\Cli\Command\MultiFlexiCommand;
-use MultiFlexi\RunTemplate;
+use MultiFlexi\CompanyApp;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -30,7 +30,7 @@ class ListCommand extends MultiFlexiCommand
     {
         $this
             ->setName('company-app:list')
-            ->setDescription('List run templates for a company+app combination')
+            ->setDescription('List application assignments for companies')
             ->addOption('format', 'f', InputOption::VALUE_OPTIONAL, 'Output format: text or json', 'text')
             ->addOption('company_id', null, InputOption::VALUE_REQUIRED, 'Company ID')
             ->addOption('app_id', null, InputOption::VALUE_REQUIRED, 'Application ID')
@@ -63,16 +63,16 @@ class ListCommand extends MultiFlexiCommand
         $conditions = [];
 
         if (!empty($companyId)) {
-            $conditions['company_id'] = $companyId;
+            $conditions['companyapp.company_id'] = $companyId;
         }
 
         if (!empty($appId)) {
-            $conditions['app_id'] = $appId;
+            $conditions['companyapp.app_id'] = $appId;
         }
 
-        $query = (new RunTemplate())->listingQuery()
+        $query = (new CompanyApp())->listingQuery()
             ->select([
-                'runtemplate.id',
+                'companyapp.id',
                 'company.id AS company_id',
                 'company.name AS company_name',
                 'company.slug AS company_slug',
@@ -80,14 +80,14 @@ class ListCommand extends MultiFlexiCommand
                 'apps.name AS app_name',
                 'apps.uuid AS app_uuid',
             ], true)
-            ->leftJoin('apps ON apps.id = runtemplate.app_id')
-            ->leftJoin('company ON company.id = runtemplate.company_id')
+            ->leftJoin('apps ON apps.id = companyapp.app_id')
+            ->leftJoin('company ON company.id = companyapp.company_id')
             ->where($conditions);
 
         $order = $input->getOption('order');
 
         if (!empty($order)) {
-            $query = $query->orderBy('id '.(strtoupper($order) === 'D' ? 'DESC' : 'ASC'));
+            $query = $query->orderBy('companyapp.id '.(strtoupper($order) === 'D' ? 'DESC' : 'ASC'));
         }
 
         $limit = $input->getOption('limit');
@@ -102,21 +102,21 @@ class ListCommand extends MultiFlexiCommand
             $query = $query->offset((int) $offset);
         }
 
-        $runtemplates = $query->fetchAll();
+        $assignments = $query->fetchAll();
 
         $fields = $input->getOption('fields');
 
         if (!empty($fields)) {
             $fieldList = array_map('trim', explode(',', $fields));
-            $runtemplates = array_map(static function ($rt) use ($fieldList) {
-                return array_intersect_key($rt, array_flip($fieldList));
-            }, $runtemplates);
+            $assignments = array_map(static function (array $assignment) use ($fieldList): array {
+                return array_intersect_key($assignment, array_flip($fieldList));
+            }, $assignments);
         }
 
         if ($format === 'json') {
-            $output->writeln(json_encode($runtemplates, \JSON_PRETTY_PRINT));
+            $output->writeln(json_encode($assignments, \JSON_PRETTY_PRINT));
         } else {
-            $output->writeln(self::outputTable($runtemplates));
+            $output->writeln(self::outputTable($assignments));
         }
 
         return self::SUCCESS;

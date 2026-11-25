@@ -42,6 +42,7 @@ multiflexi-cli <command> [options]
 | `run-template:schedule --id <id> --env KEY=VALUE` | Schedule with one-time env override |
 | `run-template:list-credentials --id <id>` | List credentials assigned to a run template |
 | `run-template:assign-credential --id <id> --credential_id <cid>` | Assign a credential to a run template |
+| `run-template:assign-credential --id <id> --auto [--requirement <code>]` | Assign credentials from the application's requirements; fails if a requirement has none or several candidates |
 | `run-template:unassign-credential --id <id> --credential_id <cid>` | Remove a credential from a run template |
 | `job:list` | List jobs |
 | `job:get --id <id>` | Get job details |
