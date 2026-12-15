@@ -107,6 +107,7 @@ use MultiFlexi\Cli\Command\RunTemplate\StaleCommand as RunTemplateStaleCommand;
 use MultiFlexi\Cli\Command\RunTemplate\UnassignCredentialCommand as RunTemplateUnassignCredentialCommand;
 use MultiFlexi\Cli\Command\RunTemplate\UpdateCommand as RunTemplateUpdateCommand;
 use MultiFlexi\Cli\Command\StatusCommand;
+use MultiFlexi\Cli\Command\Flow\MigrateEventRulesCommand as FlowMigrateEventRulesCommand;
 use MultiFlexi\Cli\Command\Task\GetCommand as TaskGetCommand;
 use MultiFlexi\Cli\Command\Task\ListCommand as TaskListCommand;
 use MultiFlexi\Cli\Command\Task\StatusCommand as TaskStatusCommand;
@@ -278,6 +279,9 @@ ConsoleCompat::addCommand($application, new RunTemplateStaleCommand());
 ConsoleCompat::addCommand($application, new RunTemplateAssignCredentialCommand());
 ConsoleCompat::addCommand($application, new RunTemplateUnassignCredentialCommand());
 ConsoleCompat::addCommand($application, new RunTemplateListCredentialsCommand());
+
+// Flow
+ConsoleCompat::addCommand($application, new FlowMigrateEventRulesCommand());
 
 // Task
 ConsoleCompat::addCommand($application, new TaskStatusCommand());
