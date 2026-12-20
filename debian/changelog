@@ -1,3 +1,10 @@
+multiflexi-cli (2.5.11) unstable; urgency=medium
+
+  * Add task:retry command: re-open a failed or dead Task so it is attempted
+    again (e.g. after an outage of the service it depends on).
+
+ -- vitex <info@vitexsoftware.cz>  Sun, 20 Dec 2026 00:32:45 +0100
+
 multiflexi-cli (2.5.10) unstable; urgency=medium
 
   * Add run-template:stale command listing active run-templates whose

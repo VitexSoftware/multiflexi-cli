@@ -110,6 +110,7 @@ use MultiFlexi\Cli\Command\StatusCommand;
 use MultiFlexi\Cli\Command\Flow\MigrateEventRulesCommand as FlowMigrateEventRulesCommand;
 use MultiFlexi\Cli\Command\Task\GetCommand as TaskGetCommand;
 use MultiFlexi\Cli\Command\Task\ListCommand as TaskListCommand;
+use MultiFlexi\Cli\Command\Task\RetryCommand as TaskRetryCommand;
 use MultiFlexi\Cli\Command\Task\StatusCommand as TaskStatusCommand;
 use MultiFlexi\Cli\Command\TelemetryTestCommand;
 use MultiFlexi\Cli\Command\Token\CreateCommand as TokenCreateCommand;
@@ -287,6 +288,7 @@ ConsoleCompat::addCommand($application, new FlowMigrateEventRulesCommand());
 ConsoleCompat::addCommand($application, new TaskStatusCommand());
 ConsoleCompat::addCommand($application, new TaskListCommand());
 ConsoleCompat::addCommand($application, new TaskGetCommand());
+ConsoleCompat::addCommand($application, new TaskRetryCommand());
 
 // Token
 ConsoleCompat::addCommand($application, new TokenListCommand());
