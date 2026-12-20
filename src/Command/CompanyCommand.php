@@ -47,7 +47,7 @@ class CompanyCommand extends MultiFlexiCommand
             ->addOption('customer', null, InputOption::VALUE_OPTIONAL, 'Customer')
             ->addOption('enabled', null, InputOption::VALUE_OPTIONAL, 'Enabled (true/false)')
             ->addOption('settings', null, InputOption::VALUE_OPTIONAL, 'Settings')
-            ->addOption('logo', null, InputOption::VALUE_OPTIONAL, 'Logo')
+            ->addOption('logo', null, InputOption::VALUE_OPTIONAL, 'Logo: path to an image file, data:image URI or http(s) URL; empty string clears the logo')
             ->addOption('ic', null, InputOption::VALUE_OPTIONAL, 'IC')
             ->addOption('DatCreate', null, InputOption::VALUE_REQUIRED, 'Created date (date-time)')
             ->addOption('DatUpdate', null, InputOption::VALUE_REQUIRED, 'Updated date (date-time)')
@@ -208,6 +208,14 @@ class CompanyCommand extends MultiFlexiCommand
                     if ($val !== null) {
                         if (\in_array($field, ['enabled'], true)) {
                             $data[$field] = $this->parseBoolOption($val);
+                        } elseif ($field === 'logo') {
+                            try {
+                                $data[$field] = $this->normalizeLogo((string) $val);
+                            } catch (\InvalidArgumentException $e) {
+                                $output->writeln('<error>'.$e->getMessage().'</error>');
+
+                                return MultiFlexiCommand::FAILURE;
+                            }
                         } else {
                             $data[$field] = $val;
                         }
@@ -284,6 +292,14 @@ class CompanyCommand extends MultiFlexiCommand
                     if ($val !== null) {
                         if (\in_array($field, ['enabled'], true)) {
                             $data[$field] = $this->parseBoolOption($val);
+                        } elseif ($field === 'logo') {
+                            try {
+                                $data[$field] = $this->normalizeLogo((string) $val);
+                            } catch (\InvalidArgumentException $e) {
+                                $output->writeln('<error>'.$e->getMessage().'</error>');
+
+                                return MultiFlexiCommand::FAILURE;
+                            }
                         } else {
                             $data[$field] = $val;
                         }
@@ -364,5 +380,35 @@ class CompanyCommand extends MultiFlexiCommand
 
                 return MultiFlexiCommand::FAILURE;
         }
+    }
+
+    /**
+     * Turn the --logo option into a storable value.
+     *
+     * @return null|string null clears the logo
+     *
+     * @throws \InvalidArgumentException when the value is not a usable image reference
+     */
+    private function normalizeLogo(string $value): ?string
+    {
+        if (trim($value) === '') {
+            return null;
+        }
+
+        if (is_file($value)) {
+            $mime = mime_content_type($value);
+
+            if (!\is_string($mime) || !str_starts_with($mime, 'image/')) {
+                throw new \InvalidArgumentException(sprintf('Logo file %s is not an image', $value));
+            }
+
+            return 'data:'.$mime.';base64,'.base64_encode((string) file_get_contents($value));
+        }
+
+        if (!Company::isValidLogo($value)) {
+            throw new \InvalidArgumentException('Invalid --logo: use an image file path, a data:image/...;base64 URI or an http(s) URL (empty string clears it)');
+        }
+
+        return trim($value);
     }
 }
