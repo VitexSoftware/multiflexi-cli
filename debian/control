@@ -10,7 +10,7 @@ Homepage: https://github.com/VitexSoftware/multiflexi-cli
 Package: multiflexi-cli
 Depends: ${misc:Depends},
  multiflexi-common,
- php-vitexsoftware-multiflexi-core (>= 2.7.0),
+ php-vitexsoftware-multiflexi-core (>= 2.14.1),
  php-cli,
  locales-all,
  adduser (>= 3.11),
