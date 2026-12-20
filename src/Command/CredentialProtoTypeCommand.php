@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace MultiFlexi\Cli\Command;
 
+use MultiFlexi\Cli\Command\CredentialPrototype\BaseCommand;
 use MultiFlexi\CredentialProtoType;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -846,6 +847,7 @@ class CredentialProtoTypeCommand extends MultiFlexiCommand
             'processed' => 0,
             'created' => 0,
             'updated' => 0,
+            'unchanged' => 0,
             'errors' => 0,
             'skipped' => 0,
         ];
@@ -911,15 +913,33 @@ class CredentialProtoTypeCommand extends MultiFlexiCommand
                 if ($existing) {
                     // Update existing prototype
                     $credProto = new CredentialProtoType((int) $existing['id']);
-                    $credProto->setData($prototypeData);
+                    // url and version are placeholders here; keep stored (JSON imported) values
+                    $classData = array_diff_key($prototypeData, ['url' => true, 'version' => true]);
+                    $rowChanged = BaseCommand::rowDiffers($existing, $classData);
 
-                    if ($credProto->save()) {
+                    if ($rowChanged) {
+                        $credProto->setData($classData);
+
+                        // CredentialProtoType::save() stores only credential options, not the prototype row
+                        if (!$credProto->saveToSQL()) {
+                            $output->writeln("<error>Failed to update prototype: {$className}</error>");
+                            ++$syncStats['errors'];
+
+                            continue;
+                        }
+                    }
+
+                    $fieldsChanged = BaseCommand::syncPrototypeFields($credProto, $fullClassName, $output);
+
+                    if ($rowChanged || $fieldsChanged) {
                         $output->writeln("<info>Updated prototype: {$className} (UUID: {$uuid})</info>");
-                        self::syncPrototypeFields($credProto, $fullClassName, $output);
                         ++$syncStats['updated'];
                     } else {
-                        $output->writeln("<error>Failed to update prototype: {$className}</error>");
-                        ++$syncStats['errors'];
+                        if ($output->isVerbose()) {
+                            $output->writeln("Unchanged prototype: {$className} (UUID: {$uuid})");
+                        }
+
+                        ++$syncStats['unchanged'];
                     }
                 } else {
                     // Create new prototype
@@ -927,7 +947,7 @@ class CredentialProtoTypeCommand extends MultiFlexiCommand
 
                     if ($credProto->insertToSQL()) {
                         $output->writeln("<info>Created prototype: {$className} (UUID: {$uuid})</info>");
-                        self::syncPrototypeFields($credProto, $fullClassName, $output);
+                        BaseCommand::syncPrototypeFields($credProto, $fullClassName, $output);
                         ++$syncStats['created'];
                     } else {
                         $output->writeln("<error>Failed to create prototype: {$className}</error>");
@@ -950,95 +970,12 @@ class CredentialProtoTypeCommand extends MultiFlexiCommand
             $output->writeln("  Processed: {$syncStats['processed']}");
             $output->writeln("  Created: {$syncStats['created']}");
             $output->writeln("  Updated: {$syncStats['updated']}");
+            $output->writeln("  Unchanged: {$syncStats['unchanged']}");
             $output->writeln("  Skipped: {$syncStats['skipped']}");
             $output->writeln("  Errors: {$syncStats['errors']}");
         }
 
         return $syncStats['errors'] > 0 ? MultiFlexiCommand::FAILURE : MultiFlexiCommand::SUCCESS;
-    }
-
-    /**
-     * Synchronize credential prototype fields from class to database.
-     */
-    private static function syncPrototypeFields(CredentialProtoType $credProto, string $fullClassName, OutputInterface $output): void
-    {
-        try {
-            $prototypeId = $credProto->getMyKey();
-
-            // Get instance to access field configuration
-            $instance = new $fullClassName();
-
-            // Get configuration fields from the instance
-            if (!method_exists($instance, 'fieldsProvided')) {
-                return;
-            }
-
-            $configFields = $instance->fieldsProvided();
-
-            if (empty($configFields)) {
-                return;
-            }
-
-            $fieldsData = $configFields->getFields();
-
-            if (empty($fieldsData)) {
-                return;
-            }
-
-            // Get existing fields for this prototype
-            $existingFields = [];
-            $fieldEngine = new \MultiFlexi\CredentialProtoTypeField();
-            $fieldResults = $fieldEngine->listingQuery()
-                ->where(['credential_prototype_id' => $credProto->getMyKey()])
-                ->fetchAll();
-
-            foreach ($fieldResults as $field) {
-                $existingFields[$field['keyword']] = $field;
-            }
-
-            $fieldsProcessed = [];
-
-            // Process each field from the class
-            foreach ($fieldsData as $fieldName => $fieldObject) {
-                $fieldsProcessed[] = $fieldName;
-
-                // Extract field configuration from ConfigField object
-                $fieldData = [
-                    'credential_prototype_id' => $credProto->getMyKey(),
-                    'keyword' => $fieldName,
-                    'type' => method_exists($fieldObject, 'getType') ? $fieldObject->getType() : 'string',
-                    'name' => method_exists($fieldObject, 'getName') ? self::getLocalizedString($fieldObject->getName()) : $fieldName,
-                    'description' => method_exists($fieldObject, 'getDescription') ? self::getLocalizedString($fieldObject->getDescription()) : '',
-                    'hint' => method_exists($fieldObject, 'getHint') ? $fieldObject->getHint() : null,
-                    'default_value' => method_exists($fieldObject, 'getValue') ? $fieldObject->getValue() : null,
-                    'required' => method_exists($fieldObject, 'isRequired') ? (bool) $fieldObject->isRequired() : false,
-                    'options' => '{}', // ConfigField options would need additional implementation
-                ];
-
-                if (isset($existingFields[$fieldName])) {
-                    // Update existing field
-                    $fieldEngine = new \MultiFlexi\CredentialProtoTypeField($existingFields[$fieldName]['id']);
-                    $fieldEngine->setData($fieldData);
-                    $fieldEngine->saveToSQL();
-                } else {
-                    // Insert new field
-                    $fieldEngine = new \MultiFlexi\CredentialProtoTypeField();
-                    $fieldEngine->setData($fieldData);
-                    $fieldEngine->insertToSQL();
-                }
-            }
-
-            // Remove fields that no longer exist in the class
-            foreach ($existingFields as $fieldName => $fieldData) {
-                if (!\in_array($fieldName, $fieldsProcessed, true)) {
-                    $fieldEngine = new \MultiFlexi\CredentialProtoTypeField($fieldData['id']);
-                    $fieldEngine->deleteFromSQL();
-                    $output->writeln("<comment>Removed obsolete field: {$fieldName}</comment>");
-                }
-            }
-        } catch (\Exception $e) {
-            $output->writeln("<error>Failed to sync fields for {$fullClassName}: ".$e->getMessage().'</error>');
-        }
     }
 
     /**

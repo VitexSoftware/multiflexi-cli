@@ -22,6 +22,114 @@ use Symfony\Component\Console\Output\OutputInterface;
 abstract class BaseCommand extends MultiFlexiCommand
 {
     /**
+     * Does any of the wanted values differ from the stored database row?
+     *
+     * The database returns strings and nulls, so values are normalised first.
+     *
+     * @param array<string, mixed> $existing
+     * @param array<string, mixed> $wanted
+     */
+    public static function rowDiffers(array $existing, array $wanted): bool
+    {
+        foreach ($wanted as $column => $value) {
+            $stored = $existing[$column] ?? null;
+            // booleans come back as "0"/"1", or as "" on SQLite
+            $differs = \is_bool($value) ? (bool) $stored !== $value : (string) $stored !== (string) $value;
+
+            if ($differs) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Synchronize prototype fields from the class to the database.
+     *
+     * @return bool true when any field was added, changed or removed
+     */
+    public static function syncPrototypeFields(CredentialProtoType $credProto, string $fullClassName, OutputInterface $output): bool
+    {
+        $changed = false;
+
+        try {
+            $instance = new $fullClassName();
+
+            if (!method_exists($instance, 'fieldsProvided')) {
+                return $changed;
+            }
+
+            $configFields = $instance->fieldsProvided();
+
+            if (empty($configFields)) {
+                return $changed;
+            }
+
+            $fieldsData = $configFields->getFields();
+
+            if (empty($fieldsData)) {
+                return $changed;
+            }
+
+            $existingFields = [];
+            $fieldEngine = new \MultiFlexi\CredentialProtoTypeField();
+            $fieldResults = $fieldEngine->listingQuery()
+                ->where(['credential_prototype_id' => $credProto->getMyKey()])
+                ->fetchAll();
+
+            foreach ($fieldResults as $field) {
+                $existingFields[$field['keyword']] = $field;
+            }
+
+            $fieldsProcessed = [];
+
+            foreach ($fieldsData as $fieldName => $fieldObject) {
+                $fieldsProcessed[] = $fieldName;
+                $fieldData = [
+                    'credential_prototype_id' => $credProto->getMyKey(),
+                    'keyword' => $fieldName,
+                    'type' => method_exists($fieldObject, 'getType') ? $fieldObject->getType() : 'string',
+                    'name' => method_exists($fieldObject, 'getName') ? self::getLocalizedString($fieldObject->getName()) : $fieldName,
+                    'description' => method_exists($fieldObject, 'getDescription') ? self::getLocalizedString($fieldObject->getDescription()) : '',
+                    'hint' => method_exists($fieldObject, 'getHint') ? $fieldObject->getHint() : null,
+                    'default_value' => method_exists($fieldObject, 'getValue') ? $fieldObject->getValue() : null,
+                    'required' => method_exists($fieldObject, 'isRequired') ? (bool) $fieldObject->isRequired() : false,
+                    'options' => '{}',
+                ];
+
+                if (isset($existingFields[$fieldName])) {
+                    // options are only a placeholder here; keep stored (JSON imported) ones
+                    unset($fieldData['options']);
+
+                    if (self::rowDiffers($existingFields[$fieldName], $fieldData)) {
+                        $fe = new \MultiFlexi\CredentialProtoTypeField($existingFields[$fieldName]['id']);
+                        $fe->setData($fieldData);
+                        $fe->saveToSQL();
+                        $changed = true;
+                    }
+                } else {
+                    $fe = new \MultiFlexi\CredentialProtoTypeField();
+                    $fe->setData($fieldData);
+                    $fe->insertToSQL();
+                    $changed = true;
+                }
+            }
+
+            foreach ($existingFields as $fieldName => $fieldData) {
+                if (!\in_array($fieldName, $fieldsProcessed, true)) {
+                    (new \MultiFlexi\CredentialProtoTypeField($fieldData['id']))->deleteFromSQL();
+                    $output->writeln("<comment>Removed obsolete field: {$fieldName}</comment>");
+                    $changed = true;
+                }
+            }
+        } catch (\Exception $e) {
+            $output->writeln("<error>Failed to sync fields for {$fullClassName}: ".$e->getMessage().'</error>');
+        }
+
+        return $changed;
+    }
+    /**
      * @return array<string> errors
      */
     protected function validateCredPrototypeJson(string $jsonFile): array
@@ -170,74 +278,5 @@ abstract class BaseCommand extends MultiFlexiCommand
         }
 
         return $data;
-    }
-
-    protected static function syncPrototypeFields(CredentialProtoType $credProto, string $fullClassName, OutputInterface $output): void
-    {
-        try {
-            $instance = new $fullClassName();
-
-            if (!method_exists($instance, 'fieldsProvided')) {
-                return;
-            }
-
-            $configFields = $instance->fieldsProvided();
-
-            if (empty($configFields)) {
-                return;
-            }
-
-            $fieldsData = $configFields->getFields();
-
-            if (empty($fieldsData)) {
-                return;
-            }
-
-            $existingFields = [];
-            $fieldEngine = new \MultiFlexi\CredentialProtoTypeField();
-            $fieldResults = $fieldEngine->listingQuery()
-                ->where(['credential_prototype_id' => $credProto->getMyKey()])
-                ->fetchAll();
-
-            foreach ($fieldResults as $field) {
-                $existingFields[$field['keyword']] = $field;
-            }
-
-            $fieldsProcessed = [];
-
-            foreach ($fieldsData as $fieldName => $fieldObject) {
-                $fieldsProcessed[] = $fieldName;
-                $fieldData = [
-                    'credential_prototype_id' => $credProto->getMyKey(),
-                    'keyword' => $fieldName,
-                    'type' => method_exists($fieldObject, 'getType') ? $fieldObject->getType() : 'string',
-                    'name' => method_exists($fieldObject, 'getName') ? self::getLocalizedString($fieldObject->getName()) : $fieldName,
-                    'description' => method_exists($fieldObject, 'getDescription') ? self::getLocalizedString($fieldObject->getDescription()) : '',
-                    'hint' => method_exists($fieldObject, 'getHint') ? $fieldObject->getHint() : null,
-                    'default_value' => method_exists($fieldObject, 'getValue') ? $fieldObject->getValue() : null,
-                    'required' => method_exists($fieldObject, 'isRequired') ? (bool) $fieldObject->isRequired() : false,
-                    'options' => '{}',
-                ];
-
-                if (isset($existingFields[$fieldName])) {
-                    $fe = new \MultiFlexi\CredentialProtoTypeField($existingFields[$fieldName]['id']);
-                    $fe->setData($fieldData);
-                    $fe->saveToSQL();
-                } else {
-                    $fe = new \MultiFlexi\CredentialProtoTypeField();
-                    $fe->setData($fieldData);
-                    $fe->insertToSQL();
-                }
-            }
-
-            foreach ($existingFields as $fieldName => $fieldData) {
-                if (!\in_array($fieldName, $fieldsProcessed, true)) {
-                    (new \MultiFlexi\CredentialProtoTypeField($fieldData['id']))->deleteFromSQL();
-                    $output->writeln("<comment>Removed obsolete field: {$fieldName}</comment>");
-                }
-            }
-        } catch (\Exception $e) {
-            $output->writeln("<error>Failed to sync fields for {$fullClassName}: ".$e->getMessage().'</error>');
-        }
     }
 }

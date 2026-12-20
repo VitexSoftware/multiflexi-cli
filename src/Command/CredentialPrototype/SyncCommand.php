@@ -44,7 +44,7 @@ class SyncCommand extends BaseCommand
             return self::FAILURE;
         }
 
-        $syncStats = ['processed' => 0, 'created' => 0, 'updated' => 0, 'errors' => 0, 'skipped' => 0];
+        $syncStats = ['processed' => 0, 'created' => 0, 'updated' => 0, 'unchanged' => 0, 'errors' => 0, 'skipped' => 0];
         $output->writeln('<info>Starting synchronization of credential prototypes...</info>');
 
         foreach ($classesToProcess as $className) {
@@ -96,14 +96,32 @@ class SyncCommand extends BaseCommand
 
                 if ($existing) {
                     $credProto = new CredentialProtoType((int) $existing['id']);
-                    $credProto->setData($prototypeData);
+                    // url and version are placeholders here; keep stored (JSON imported) values
+                    $classData = array_diff_key($prototypeData, ['url' => true, 'version' => true]);
+                    $rowChanged = self::rowDiffers($existing, $classData);
 
-                    if ($credProto->save()) {
+                    if ($rowChanged) {
+                        $credProto->setData($classData);
+
+                        // CredentialProtoType::save() stores only credential options, not the prototype row
+                        if (!$credProto->saveToSQL()) {
+                            ++$syncStats['errors'];
+
+                            continue;
+                        }
+                    }
+
+                    $fieldsChanged = self::syncPrototypeFields($credProto, $fullClassName, $output);
+
+                    if ($rowChanged || $fieldsChanged) {
                         $output->writeln("<info>Updated prototype: {$className}</info>");
-                        self::syncPrototypeFields($credProto, $fullClassName, $output);
                         ++$syncStats['updated'];
                     } else {
-                        ++$syncStats['errors'];
+                        if ($output->isVerbose()) {
+                            $output->writeln("Unchanged prototype: {$className}");
+                        }
+
+                        ++$syncStats['unchanged'];
                     }
                 } else {
                     $credProto->setData($prototypeData);
